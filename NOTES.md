@@ -6,7 +6,8 @@
 - M1 — Core API: complete and squash-merged into `master`.
 - M2 — Dockerize: complete and verified with Docker Compose on `master`.
 - M3 — Redis cache: complete, squash-merged into `master`, and verified with Docker Compose.
-- M4 and later: not started here.
+- M4 — Auth and security: implementation and Docker verification complete; not yet committed or tagged.
+- M5 and later: not started here.
 
 ## Decisions
 
@@ -131,6 +132,67 @@ cd /d "D:\mahesh official\project FFFF"
 ```
 
 The current revision should be `001_create_links`. The migration creates the unique `ix_links_short_code` index.
+
+## M4 — Auth and security
+
+Signup and login normalize email addresses by trimming whitespace and lowercasing, validate a basic email format, and require passwords of at least 12 characters. Passwords are hashed with Argon2id through pinned `argon2-cffi`; hashes and raw passwords are never included in API responses or application logs. Duplicate signup returns 409. Unknown-email and wrong-password login failures share the same 401 response.
+
+JWTs are signed with PyJWT and include `sub`, `iat`, and `exp`. `JWT_SECRET` and `JWT_ALGORITHM` are read only from the environment; the secret has no application default. The example uses `HS256` and a 30-minute default expiry, configurable with `JWT_EXPIRE_MINUTES`. Put a locally generated secret in the ignored `.env`; do not commit it.
+
+The `002_users_auth` Alembic migration creates `users` with a unique email and adds the named foreign key from `links.user_id` to `users.id`. By approval, `links.user_id` remains nullable to preserve pre-M4 legacy rows that have no known owner; new API-created links always receive the authenticated user's ID. Legacy unowned links remain publicly redirectable but do not appear in an authenticated user's list and cannot be deleted through the owner-only endpoint. The SQLite migration test covers upgrade, preserving legacy links, and downgrade; PostgreSQL migration and schema checks were also run in Compose.
+
+`POST /links`, `GET /links`, and `DELETE /links/{short_code}` require a valid bearer token. Lists are scoped to the current user; deleting another user's link returns 404. Redirects remain public and are not rate limited. Deactivation continues to invalidate the Redis redirect cache.
+
+Rate limiting uses an atomic Redis Lua fixed window, with no new rate-limit dependency. Redis stores counters: signup is limited to 5 requests/IP/minute, login to 10/IP/minute, and link creation to 20/user/minute. `SIGNUP_RATE_LIMIT`, `LOGIN_RATE_LIMIT`, `LINK_CREATE_RATE_LIMIT`, and `RATE_LIMIT_WINDOW_SECONDS` configure these values. Exceeded requests return 429 with `Retry-After`; Redis failures log a warning and fail open. Redirects are deliberately excluded.
+
+M4 adds `JWT_SECRET`, `JWT_ALGORITHM`, `JWT_EXPIRE_MINUTES`, `SIGNUP_RATE_LIMIT`, `LOGIN_RATE_LIMIT`, `LINK_CREATE_RATE_LIMIT`, and `RATE_LIMIT_WINDOW_SECONDS` to `.env.example` and the app's Compose environment. Copy `.env.example` to `.env` if needed and replace the JWT placeholder with a random local secret before starting Compose. Never display or commit `.env`.
+
+Tests added in `tests/test_auth.py`, `tests/test_rate_limit.py`, `tests/test_migrations.py`, and `tests/test_config.py`. Existing unauthenticated link API tests in `tests/test_links.py` now use test bearer credentials; its `/links` routing test now checks the authenticated list endpoint. The create and delete endpoint/cache invalidation tests in `tests/test_cache.py` now use an owner token. Redirect tests remain unauthenticated.
+
+Run the M4 checks from `cmd`:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic current
+.\.venv\Scripts\python.exe -m alembic check
+docker compose config --no-interpolate
+docker compose up --build
+```
+
+For live checks, set a locally generated `JWT_SECRET` and `JWT_ALGORITHM=HS256` in ignored `.env`, then run:
+
+```cmd
+set API=http://127.0.0.1:8000
+set EMAIL=m4-user@example.test
+set PASSWORD=ReplaceThisWithALongLocalPassword
+curl.exe -i -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"%PASSWORD%\"}" %API%/auth/signup
+curl.exe -i -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"%PASSWORD%\"}" %API%/auth/login
+```
+
+Copy the `access_token` from the login response into `TOKEN`, and use the returned short code as `SHORT_CODE`:
+
+```cmd
+set TOKEN=PASTE_ACCESS_TOKEN_HERE
+set SHORT_CODE=PASTE_SHORT_CODE_HERE
+curl.exe -i -H "Authorization: Bearer %TOKEN%" -H "Content-Type: application/json" -d "{\"original_url\":\"https://example.com/m4-check\"}" %API%/links
+curl.exe -i -H "Authorization: Bearer %TOKEN%" %API%/links
+curl.exe -i %API%/%SHORT_CODE%
+```
+
+The redirect request intentionally has no token and should return 302. After the successful login above, send nine invalid-login requests (401), then another to hit the default login limit and see 429 with `Retry-After`:
+
+```cmd
+for /L %i in (1,1,9) do @curl.exe -sS -o NUL -w "%{http_code}\n" -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"WrongPasswordForRateLimit\"}" %API%/auth/login
+curl.exe -i -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"WrongPasswordForRateLimit\"}" %API%/auth/login
+curl.exe -i -X DELETE -H "Authorization: Bearer %TOKEN%" %API%/links/%SHORT_CODE%
+docker compose exec redis redis-cli EXISTS "url_shortener:redirect:%SHORT_CODE%"
+```
+
+The owner delete returns 204 and the final Redis command should return 0. Stop containers with `docker compose down` (do not use `-v`).
 
 ## Run the API and try it in `/docs`
 

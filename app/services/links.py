@@ -20,8 +20,13 @@ def delete_link(
     session: Session,
     short_code: str,
     cache: RedisLinkCache = redis_link_cache,
+    *,
+    user_id: int | None = None,
 ) -> bool:
-    link = session.scalar(select(Link).where(Link.short_code == short_code))
+    statement = select(Link).where(Link.short_code == short_code)
+    if user_id is not None:
+        statement = statement.where(Link.user_id == user_id)
+    link = session.scalar(statement)
     if link is None:
         return False
     link.is_active = False
@@ -43,6 +48,8 @@ def create_link(
     session: Session,
     original_url: str,
     code_generator: Callable[[], str] | None = None,
+    *,
+    user_id: int | None = None,
 ) -> Link:
     generate_code = code_generator or generate_short_code
 
@@ -52,7 +59,7 @@ def create_link(
         if existing_link is not None:
             continue
 
-        link = Link(short_code=short_code, original_url=original_url)
+        link = Link(short_code=short_code, original_url=original_url, user_id=user_id)
         session.add(link)
         try:
             session.commit()

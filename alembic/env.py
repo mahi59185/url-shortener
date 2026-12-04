@@ -5,12 +5,12 @@ from sqlalchemy import engine_from_config, pool
 from alembic import context
 from app.config import get_database_url
 from app.db.base import Base
-from app.models import Link  # noqa: F401
+from app.models import Link, User  # noqa: F401
 
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 config.set_main_option("sqlalchemy.url", get_database_url().replace("%", "%%"))
 target_metadata = Base.metadata

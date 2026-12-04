@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 import app.api.links as links_api
 from app.db.session import get_session
 from app.main import app
-from app.models import Link
+from app.models import Link, User
 from app.services import redis_cache
 from app.services.links import delete_link
 from app.services.redirects import (
@@ -138,11 +138,16 @@ def test_delete_deactivates_link_and_invalidates_cache(session: Session) -> None
 
 
 def test_delete_endpoint_invalidates_cached_link(
-    client: TestClient, session: Session
+    client: TestClient, session: Session, auth_headers: dict[str, str]
 ) -> None:
     fake = FakeRedis()
     cache = RedisLinkCache(client=fake)
-    link = Link(short_code="DelAPI1", original_url="https://example.com/")
+    owner = session.query(User).filter_by(email="owner@example.test").one()
+    link = Link(
+        short_code="DelAPI1",
+        original_url="https://example.com/",
+        user_id=owner.id,
+    )
     session.add(link)
     session.commit()
     key = f"{REDIRECT_CACHE_PREFIX}DelAPI1"
@@ -150,7 +155,7 @@ def test_delete_endpoint_invalidates_cached_link(
     app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[get_redis_link_cache] = lambda: cache
 
-    response = client.delete("/links/DelAPI1")
+    response = client.delete("/links/DelAPI1", headers=auth_headers)
 
     assert response.status_code == 204
     assert key in fake.deleted
@@ -158,7 +163,7 @@ def test_delete_endpoint_invalidates_cached_link(
 
 
 def test_create_endpoint_invalidates_negative_cache(
-    client: TestClient, monkeypatch
+    client: TestClient, auth_headers: dict[str, str], monkeypatch
 ) -> None:
     fake = FakeRedis()
     cache = RedisLinkCache(client=fake)
@@ -168,13 +173,18 @@ def test_create_endpoint_invalidates_negative_cache(
     monkeypatch.setattr(
         links_api,
         "create_link",
-        lambda session, original_url: Link(
+        lambda session, original_url, *, user_id: Link(
             short_code="Created1",
             original_url=original_url,
+            user_id=user_id,
         ),
     )
 
-    response = client.post("/links", json={"original_url": "https://new.example/"})
+    response = client.post(
+        "/links",
+        json={"original_url": "https://new.example/"},
+        headers=auth_headers,
+    )
 
     assert response.status_code == 201
     assert key in fake.deleted

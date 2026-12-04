@@ -8,12 +8,27 @@ from sqlalchemy import URL, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["JWT_SECRET"] = "test-only-jwt-secret-not-for-production"
+os.environ["JWT_ALGORITHM"] = "HS256"
+os.environ["JWT_EXPIRE_MINUTES"] = "30"
 
 from app.db.base import Base
 from app.db.session import get_session
 from app.main import app
-from app.models import Link  # noqa: F401
+from app.models import Link, User  # noqa: F401
+from app.services.auth import create_access_token
+from app.services.rate_limiter import get_rate_limiter
 from app.services.redis_cache import get_redis_link_cache
+
+
+class TestRateLimiter:
+    def __init__(self) -> None:
+        self.counts: dict[str, int] = {}
+
+    def hit(self, key: str, limit: int, window_seconds: int) -> int | None:
+        count = self.counts.get(key, 0) + 1
+        self.counts[key] = count
+        return window_seconds if count > limit else None
 
 
 class TestRedisCache:
@@ -44,14 +59,24 @@ def session(tmp_path: Path) -> Generator[Session, None, None]:
 @pytest.fixture
 def client(session: Session) -> Generator[TestClient, None, None]:
     test_cache = TestRedisCache()
+    test_rate_limiter = TestRateLimiter()
 
     def override_get_session() -> Generator[Session, None, None]:
         yield session
 
     app.dependency_overrides[get_session] = override_get_session
     app.dependency_overrides[get_redis_link_cache] = lambda: test_cache
+    app.dependency_overrides[get_rate_limiter] = lambda: test_rate_limiter
     try:
         with TestClient(app, follow_redirects=False) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def auth_headers(session: Session) -> dict[str, str]:
+    user = User(email="owner@example.test", password_hash="not-used-in-this-fixture")
+    session.add(user)
+    session.commit()
+    return {"Authorization": f"Bearer {create_access_token(user.id)}"}

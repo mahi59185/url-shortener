@@ -28,3 +28,37 @@ def get_redirect_cache_ttl_seconds() -> int:
 
 def get_negative_cache_ttl_seconds() -> int:
     return int(os.environ.get("NEGATIVE_CACHE_TTL_SECONDS", "30"))
+
+
+def get_jwt_secret() -> str:
+    secret = os.environ.get("JWT_SECRET")
+    if not secret:
+        raise RuntimeError("JWT_SECRET must be set in the environment.")
+    return secret
+
+
+def get_jwt_algorithm() -> str:
+    algorithm = os.environ.get("JWT_ALGORITHM")
+    if not algorithm:
+        raise RuntimeError("JWT_ALGORITHM must be set in the environment.")
+    return algorithm
+
+
+def get_jwt_expire_minutes() -> int:
+    return int(os.environ.get("JWT_EXPIRE_MINUTES", "30"))
+
+
+def get_signup_rate_limit() -> int:
+    return int(os.environ.get("SIGNUP_RATE_LIMIT", "5"))
+
+
+def get_login_rate_limit() -> int:
+    return int(os.environ.get("LOGIN_RATE_LIMIT", "10"))
+
+
+def get_link_create_rate_limit() -> int:
+    return int(os.environ.get("LINK_CREATE_RATE_LIMIT", "20"))
+
+
+def get_rate_limit_window_seconds() -> int:
+    return int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60"))

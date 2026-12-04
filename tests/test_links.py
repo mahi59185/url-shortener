@@ -13,8 +13,14 @@ from app.services.links import MAX_CODE_GENERATION_ATTEMPTS, ShortCodeGeneration
 from app.services.redirects import is_expired
 
 
-def test_create_link_returns_201_and_short_url(client: TestClient) -> None:
-    response = client.post("/links", json={"original_url": "https://example.com/page"})
+def test_create_link_returns_201_and_short_url(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    response = client.post(
+        "/links",
+        json={"original_url": "https://example.com/page"},
+        headers=auth_headers,
+    )
 
     assert response.status_code == 201
     payload = response.json()
@@ -24,34 +30,44 @@ def test_create_link_returns_201_and_short_url(client: TestClient) -> None:
 
 @pytest.mark.parametrize("scheme", ["javascript", "data", "ftp"])
 def test_create_link_rejects_disallowed_schemes(
-    client: TestClient, scheme: str
+    client: TestClient, auth_headers: dict[str, str], scheme: str
 ) -> None:
-    response = client.post("/links", json={"original_url": f"{scheme}:alert(1)"})
+    response = client.post(
+        "/links", json={"original_url": f"{scheme}:alert(1)"}, headers=auth_headers
+    )
 
     assert response.status_code == 422
 
 
 @pytest.mark.parametrize(
     "original_url",
-    ["https:///missing-host", "http://", "https://"],
+    ["https:///missing-host", "http://", "https://", "http://[::1"],
 )
-def test_create_link_rejects_urls_without_host(client: TestClient, original_url: str) -> None:
-    response = client.post("/links", json={"original_url": original_url})
+def test_create_link_rejects_urls_without_host(
+    client: TestClient, auth_headers: dict[str, str], original_url: str
+) -> None:
+    response = client.post("/links", json={"original_url": original_url}, headers=auth_headers)
 
     assert response.status_code == 422
 
 
-def test_create_link_rejects_url_over_2048_characters(client: TestClient) -> None:
+def test_create_link_rejects_url_over_2048_characters(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
     original_url = "https://example.com/" + "a" * 2030
     assert len(original_url) > 2048
 
-    response = client.post("/links", json={"original_url": original_url})
+    response = client.post("/links", json={"original_url": original_url}, headers=auth_headers)
 
     assert response.status_code == 422
 
 
-def test_create_link_allows_http_scheme(client: TestClient) -> None:
-    response = client.post("/links", json={"original_url": "http://example.com/page"})
+def test_create_link_allows_http_scheme(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    response = client.post(
+        "/links", json={"original_url": "http://example.com/page"}, headers=auth_headers
+    )
 
     assert response.status_code == 201
 
@@ -174,7 +190,7 @@ def test_create_link_raises_clear_error_after_insert_retry_limit(session: Sessio
 
 
 def test_create_link_returns_clear_error_when_codes_are_exhausted(
-    client: TestClient, monkeypatch
+    client: TestClient, auth_headers: dict[str, str], monkeypatch
 ) -> None:
     def exhausted(*args: object, **kwargs: object) -> None:
         raise ShortCodeGenerationError(
@@ -183,7 +199,11 @@ def test_create_link_returns_clear_error_when_codes_are_exhausted(
 
     monkeypatch.setattr(links_api, "create_link", exhausted)
 
-    response = client.post("/links", json={"original_url": "https://example.com"})
+    response = client.post(
+        "/links",
+        json={"original_url": "https://example.com"},
+        headers=auth_headers,
+    )
 
     assert response.status_code == 503
     assert "after 5 attempts" in response.json()["detail"]
@@ -260,15 +280,18 @@ def test_is_expired_compares_naive_sqlite_and_aware_utc_datetimes() -> None:
     assert is_expired(past_naive, now=now)
 
 
-def test_get_links_is_not_treated_as_a_short_code(client: TestClient, monkeypatch) -> None:
+def test_get_links_lists_only_authenticated_users_links(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch
+) -> None:
     def database_must_not_be_touched(*args: object, **kwargs: object) -> None:
         raise AssertionError("Database lookup must not run for malformed short codes.")
 
     monkeypatch.setattr(redirects_api, "get_redirectable_link", database_must_not_be_touched)
 
-    response = client.get("/links")
+    response = client.get("/links", headers=auth_headers)
 
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert response.json() == []
 
 
 @pytest.mark.parametrize("short_code", ["short", "toolong8", "bad_cod"])

@@ -1,3 +1,4 @@
+from datetime import datetime
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
@@ -24,3 +25,11 @@ class LinkCreate(BaseModel):
 class LinkCreated(BaseModel):
     short_code: str
     short_url: str
+
+
+class LinkRead(BaseModel):
+    short_code: str
+    original_url: str
+    created_at: datetime
+    expires_at: datetime | None
+    is_active: bool
