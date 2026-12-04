@@ -5,7 +5,7 @@
 - M0 — Setup: complete.
 - M1 — Core API: complete and squash-merged into `master`.
 - M2 — Dockerize: complete and verified with Docker Compose on `master`.
-- M3 — Redis cache: implementation complete and verified with Docker Compose on `m3-redis-cache`; commit and merge are pending.
+- M3 — Redis cache: complete, squash-merged into `master`, and verified with Docker Compose.
 - M4 and later: not started here.
 
 ## Decisions
