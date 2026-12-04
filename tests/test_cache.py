@@ -44,10 +44,17 @@ class FakeRedis:
         self.values.pop(key, None)
 
 
-def _cached_link(url: str, *, expires_at: datetime | None = None, active: bool = True) -> str:
+def _cached_link(
+    url: str,
+    *,
+    link_id: int = 1,
+    expires_at: datetime | None = None,
+    active: bool = True,
+) -> str:
     return json.dumps(
         {
             "found": True,
+            "link_id": link_id,
             "original_url": url,
             "is_active": active,
             "expires_at": expires_at.isoformat() if expires_at else None,
@@ -89,7 +96,9 @@ def test_redirect_cache_miss_reads_database_and_caches_url(session: Session) -> 
     key = f"{REDIRECT_CACHE_PREFIX}Miss001"
     assert result is not None
     assert result.original_url == "https://database.example/"
-    assert json.loads(fake.values[key])["original_url"] == "https://database.example/"
+    cached_value = json.loads(fake.values[key])
+    assert cached_value["original_url"] == "https://database.example/"
+    assert cached_value["link_id"] == link.id
     assert fake.ttls[key] == 300
 
 

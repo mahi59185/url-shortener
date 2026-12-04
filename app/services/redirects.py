@@ -8,7 +8,7 @@ from app.config import get_negative_cache_ttl_seconds, get_redirect_cache_ttl_se
 from app.models import Link
 from app.services.redis_cache import RedisLinkCache, redis_link_cache
 
-REDIRECT_CACHE_PREFIX = "url_shortener:redirect:"
+REDIRECT_CACHE_PREFIX = "url_shortener:redirect:v2:"
 NOT_FOUND_CACHE_VALUE = '{"found":false}'
 
 
@@ -40,6 +40,7 @@ def _cache_link(cache: RedisLinkCache, key: str, link: Link) -> None:
         json.dumps(
             {
                 "found": True,
+                "link_id": link.id,
                 "original_url": link.original_url,
                 "is_active": link.is_active,
                 "expires_at": link.expires_at.isoformat() if link.expires_at else None,
@@ -68,11 +69,13 @@ def _link_from_cache(
             cache.delete(key)
             return None
         original_url = value["original_url"]
+        link_id = int(value["link_id"])
     except (AttributeError, KeyError, TypeError, ValueError):
         cache.delete(key)
         return None
 
     return Link(
+        id=link_id,
         short_code=short_code,
         original_url=original_url,
         is_active=True,

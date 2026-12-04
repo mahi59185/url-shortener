@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Link analytics</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js" integrity="sha384-b0GXujLkk9eYYSmcSfoyZbfyElGAQnDyY0skCHSG6w3JgTMFnz11ggrTAr7seu9f" crossorigin="anonymous"></script>
+  <style>
+    body { font: 16px system-ui, sans-serif; margin: 2rem auto; max-width: 900px; padding: 0 1rem; }
+    form, section { margin: 1.25rem 0; }
+    input, button, select { font: inherit; margin: .25rem; padding: .5rem; }
+    input[type="password"], input[type="text"] { max-width: 100%; width: 30rem; }
+    #message { min-height: 1.5rem; }
+    #results { display: grid; gap: 1rem; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); }
+    #qr { max-width: 220px; width: 100%; }
+    @media (max-width: 650px) { #results { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <h1>Link analytics</h1>
+  <p>Sign in or paste a bearer token. The token stays in this page's memory and is not saved.</p>
+  <form id="login">
+    <label>Email <input id="email" type="email" required autocomplete="username"></label>
+    <label>Password <input id="password" type="password" required autocomplete="current-password"></label>
+    <button type="submit">Log in</button>
+  </form>
+  <form id="paste-token">
+    <label>Bearer token <input id="token-input" type="password" required autocomplete="off"></label>
+    <button type="submit">Use token</button>
+    <button id="clear-token" type="button">Clear token</button>
+  </form>
+  <p id="message" role="status" aria-live="polite"></p>
+  <section>
+    <label for="links">Your link</label>
+    <select id="links" disabled><option value="">Load links after signing in</option></select>
+    <button id="reload" type="button" disabled>Reload my links</button>
+  </section>
+  <div id="results">
+    <section>
+      <h2>Clicks per day (last 30 days)</h2>
+      <canvas id="chart" aria-label="Clicks per day chart"></canvas>
+      <h2>Top referrers</h2>
+      <ol id="referrers"></ol>
+    </section>
+    <section>
+      <h2>QR code</h2>
+      <img id="qr" alt="QR code for the selected short link">
+    </section>
+  </div>
+  <script>
+    let bearerToken = "";
+    let clickChart;
+    let qrObjectUrl;
+    const message = document.querySelector("#message");
+    const linkSelect = document.querySelector("#links");
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: { ...(options.headers || {}), Authorization: `Bearer ${bearerToken}` }
+      });
+      if (!response.ok) throw new Error(`Request failed (${response.status}).`);
+      return response;
+    }
+
+    async function loadLinks() {
+      const response = await api("/links");
+      const links = await response.json();
+      linkSelect.replaceChildren();
+      for (const link of links) {
+        const option = document.createElement("option");
+        option.value = link.short_code;
+        option.textContent = `${link.short_code} — ${link.original_url}`;
+        linkSelect.append(option);
+      }
+      linkSelect.disabled = links.length === 0;
+      document.querySelector("#reload").disabled = false;
+      if (links.length) await loadAnalytics();
+      else message.textContent = "No links found for this account.";
+    }
+
+    async function loadAnalytics() {
+      const code = linkSelect.value;
+      if (!code) return;
+      const response = await api(`/links/${encodeURIComponent(code)}/stats?days=30`);
+      const stats = await response.json();
+      if (clickChart) clickChart.destroy();
+      clickChart = new Chart(document.querySelector("#chart"), {
+        type: "line",
+        data: {
+          labels: stats.clicks_per_day.map((entry) => entry.date),
+          datasets: [{ label: `Clicks (lifetime ${stats.total_clicks})`, data: stats.clicks_per_day.map((entry) => entry.count), borderColor: "#2563eb", tension: 0.2 }]
+        },
+        options: { scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+      });
+      const referrers = document.querySelector("#referrers");
+      referrers.replaceChildren();
+      for (const item of stats.top_referrers) {
+        const row = document.createElement("li");
+        row.textContent = `${item.host}: ${item.count}`;
+        referrers.append(row);
+      }
+      const qrResponse = await api(`/links/${encodeURIComponent(code)}/qr`);
+      const blob = await qrResponse.blob();
+      if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
+      qrObjectUrl = URL.createObjectURL(blob);
+      document.querySelector("#qr").src = qrObjectUrl;
+      message.textContent = `Lifetime clicks: ${stats.total_clicks}`;
+    }
+
+    document.querySelector("#login").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const response = await fetch("/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: document.querySelector("#email").value, password: document.querySelector("#password").value })
+        });
+        if (!response.ok) throw new Error(`Login failed (${response.status}).`);
+        bearerToken = (await response.json()).access_token;
+        document.querySelector("#password").value = "";
+        await loadLinks();
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    });
+
+    document.querySelector("#paste-token").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      bearerToken = document.querySelector("#token-input").value.trim();
+      document.querySelector("#token-input").value = "";
+      try { await loadLinks(); }
+      catch (error) { bearerToken = ""; message.textContent = error.message; }
+    });
+
+    document.querySelector("#clear-token").addEventListener("click", () => {
+      bearerToken = "";
+      linkSelect.replaceChildren(new Option("Load links after signing in", ""));
+      linkSelect.disabled = true;
+      document.querySelector("#reload").disabled = true;
+      document.querySelector("#referrers").replaceChildren();
+      document.querySelector("#qr").removeAttribute("src");
+      if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
+      if (clickChart) clickChart.destroy();
+      message.textContent = "Token cleared.";
+    });
+
+    document.querySelector("#reload").addEventListener("click", async () => {
+      try { await loadLinks(); }
+      catch (error) { message.textContent = error.message; }
+    });
+    linkSelect.addEventListener("change", async () => {
+      try { await loadAnalytics(); }
+      catch (error) { message.textContent = error.message; }
+    });
+  </script>
+</body>
+</html>

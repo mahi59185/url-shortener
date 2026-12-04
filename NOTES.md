@@ -1,4 +1,4 @@
-git # Project Notes
+# Project Notes
 
 ## Milestone status
 
@@ -6,9 +6,10 @@ git # Project Notes
 - M1 — Core API: complete and squash-merged into `master`.
 - M2 — Dockerize: complete and verified with Docker Compose on `master`.
 - M3 — Redis cache: complete, squash-merged into `master`, and verified with Docker Compose.
-- M4 — Auth and security: implementation and Docker verification complete; not yet committed or tagged.
-- M5 — Nginx and replicas: implementation and live verification complete; pending review, not committed or tagged.
-- M6 and later: not started.
+- M4 — Auth and security: complete and tagged `m4-complete`.
+- M5 — Nginx and replicas: complete and tagged `m5-complete`.
+- M6 — Analytics: complete and tagged m6-complete.
+- M7 and later: not started.
 
 ## Decisions
 
@@ -57,7 +58,7 @@ docker compose config
 docker compose up --build
 ```
 
-The app waits until PostgreSQL reports healthy, then runs `python -m alembic upgrade head` before serving on port 8000. While Compose is running, verify health at `http://127.0.0.1:8000/health` and create/redirect links through `http://127.0.0.1:8000/docs`.
+The one-shot `migrate` service waits until PostgreSQL reports healthy and runs `python -m alembic upgrade head`; app replicas start only after that succeeds. Nginx publishes the app on port 8000. While Compose is running, verify health at `http://127.0.0.1:8000/health` and use `http://127.0.0.1:8000/docs`.
 
 Confirm the applied migration and unique short-code index:
 
@@ -132,7 +133,7 @@ cd /d "D:\mahesh official\project FFFF"
 .\.venv\Scripts\python.exe -m alembic current
 ```
 
-The current revision should be `001_create_links`. The migration creates the unique `ix_links_short_code` index.
+The current revision is `003_clicks`. Migrations create the unique `ix_links_short_code` index and the M6 click analytics table/index.
 
 ## M4 — Auth and security
 
@@ -279,6 +280,83 @@ docker compose down
 ```
 
 Never use `docker compose down -v` or remove the volume as part of routine M5 verification.
+
+## M6 — Analytics
+
+Verification: 92 tests pass at 97% coverage, Ruff is clean, `alembic current` reports `003_clicks (head)`, and `alembic check` reports no new upgrade operations. A real PostgreSQL 16 Compose run built and started three healthy app replicas, Redis, Postgres, the one-shot migration service, and Nginx. The clicks table and `(link_id, clicked_at)` index were confirmed in PostgreSQL. Through Nginx, signup returned 201, login 200, link creation 201, and 20 public redirects returned 302; owner stats reported 20 clicks grouped as 10 each for `news.example` and `search.example`. The QR endpoint returned SVG, and the browser analytics page loaded Chart.js, the link list, chart, and QR. Nginx access logs showed requests served by all three replicas. A small local warm-cache timing sample measured 0.0082–0.0174 seconds before and 0.0054–0.0101 seconds after a 20-request burst; click logging was enabled for both samples, so this is a smoke comparison, not a pre-feature baseline or a claim about overhead.
+
+The `003_clicks` Alembic migration adds `clicks` with `link_id` referencing `links.id` using `ON DELETE CASCADE`, UTC `clicked_at`, referrer capped at 2048 characters, and user-agent capped at 1024 characters. A composite `(link_id, clicked_at)` index supports both the link foreign-key lookup and the date-window statistics queries. PostgreSQL and SQLite are supported. Link deletion in the API still deactivates the link; its click history is retained. The FK cascades only if a link is physically deleted.
+
+Redirects remain public 302 responses with no authentication change. After a successful redirect is sent, FastAPI runs click persistence as a background task using its own SQLAlchemy session. Logging failures emit a warning and cannot replace the redirect response. Unknown, inactive, or expired links do not enqueue click writes. The redirect cache key is versioned and positive cache values include `link_id`, so cache hits can log a click without a database read. Existing active-link TTL limits, short negative caching, and delete invalidation continue to apply.
+
+`GET /links/{code}/stats` requires the owner token; another user's link or a legacy link without an owner returns 404. `total_clicks` is lifetime. `clicks_per_day` and `top_referrers` cover the selected UTC calendar-day window: 30 days by default, configurable from 1 through 365 with `?days=`, with missing daily buckets returned as zero. Referrers are grouped by host and an empty referrer is `direct`; top results are limited to 10.
+
+`GET /links/{code}/qr` has the same owner-only 404 behavior and generates SVG on demand with Segno; the app writes no QR files. The encoded short URL uses required `BASE_URL`, not a hardcoded host. Chart.js 4.4.9 is loaded from jsDelivr with Subresource Integrity; the analytics page is served at `/analytics` without a build step. The page supports login or pasting a token. The JWT exists only in JavaScript memory and is not placed in a URL, local storage, or a cookie; reloading the page requires signing in or pasting it again.
+
+Install, test, lint, and migrate locally from `cmd`:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic current
+.\.venv\Scripts\python.exe -m alembic check
+```
+
+For Compose verification, set `BASE_URL=http://127.0.0.1:8000` in the local ignored `.env` for this host-only test (use the actual externally reachable URL when sharing/scanning QR codes). Ensure the existing PostgreSQL and JWT values are set locally; never commit `.env`. Build three replicas and access the app only through Nginx:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+docker compose config --no-interpolate
+docker compose up --build --scale app=3
+```
+
+In another `cmd` window, sign up and log in using a unique email and a password of at least 12 characters. Copy the access token to `TOKEN`, and use the returned link code as `SHORT_CODE`:
+
+```cmd
+set API=http://127.0.0.1:8000
+set EMAIL=m6-user@example.test
+set PASSWORD=choose-a-local-password-of-12-chars
+curl.exe -i -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"%PASSWORD%\"}" %API%/auth/signup
+curl.exe -i -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"%PASSWORD%\"}" %API%/auth/login
+set TOKEN=PASTE_ACCESS_TOKEN_HERE
+curl.exe -i -H "Authorization: Bearer %TOKEN%" -H "Content-Type: application/json" -d "{\"original_url\":\"https://example.com/m6-check\"}" %API%/links
+set SHORT_CODE=PASTE_SHORT_CODE_HERE
+```
+
+Send 20 redirects with two different referrer hosts, then retrieve the owner-only stats and QR responses. Curl does not follow redirects unless `-L` is supplied:
+
+```cmd
+for /L %i in (1,1,10) do @curl.exe -sS -o NUL -w "%{http_code}\n" -H "Referer: https://news.example/story-%i" %API%/%SHORT_CODE%
+for /L %i in (1,1,10) do @curl.exe -sS -o NUL -w "%{http_code}\n" -H "Referer: https://search.example/result-%i" %API%/%SHORT_CODE%
+curl.exe -i -H "Authorization: Bearer %TOKEN%" "%API%/links/%SHORT_CODE%/stats"
+curl.exe -i -H "Authorization: Bearer %TOKEN%" "%API%/links/%SHORT_CODE%/stats?days=7"
+curl.exe -i -H "Authorization: Bearer %TOKEN%" "%API%/links/%SHORT_CODE%/qr"
+```
+
+Open `http://127.0.0.1:8000/analytics` in a browser to log in/paste the token, select a link, and view the chart, referrers, and authenticated QR image. The page needs browser internet access for the integrity-pinned Chart.js CDN.
+
+For a quick warm-cache response-time comparison, collect a small baseline before the 20-request burst, then collect another sample after it. `time_starttransfer` is the response-start time and `time_total` is client-observed duration; the background write is scheduled after the response:
+
+```cmd
+for /L %i in (1,1,5) do @curl.exe -sS -o NUL -w "%{time_starttransfer} %{time_total}\n" %API%/%SHORT_CODE%
+for /L %i in (1,1,20) do @curl.exe -sS -o NUL -w "%{time_starttransfer} %{time_total}\n" %API%/%SHORT_CODE%
+```
+
+Inspect traffic distribution and the migrated index if needed:
+
+```cmd
+docker compose logs --since=2m nginx
+docker compose exec db psql -U url_shortener -d url_shortener -c "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'clicks';"
+```
+
+Always stop the stack without deleting the database volume:
+
+```cmd
+docker compose down
+```
 
 ## Run the API and try it in `/docs`
 

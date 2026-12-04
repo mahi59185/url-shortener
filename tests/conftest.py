@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import URL, create_engine
+from sqlalchemy import URL, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 os.environ["DATABASE_URL"] = "sqlite://"
@@ -15,7 +15,7 @@ os.environ["JWT_EXPIRE_MINUTES"] = "30"
 from app.db.base import Base
 from app.db.session import get_session
 from app.main import app
-from app.models import Link, User  # noqa: F401
+from app.models import Click, Link, User  # noqa: F401
 from app.services.auth import create_access_token
 from app.services.rate_limiter import get_rate_limiter
 from app.services.redis_cache import get_redis_link_cache
@@ -48,7 +48,15 @@ class TestRedisCache:
 @pytest.fixture
 def session(tmp_path: Path) -> Generator[Session, None, None]:
     database_path = tmp_path / "test.db"
-    engine = create_engine(URL.create("sqlite", database=str(database_path)))
+    engine = create_engine(
+        URL.create("sqlite", database=str(database_path)),
+        connect_args={"check_same_thread": False},
+    )
+    event.listen(
+        engine,
+        "connect",
+        lambda connection, _: connection.execute("PRAGMA foreign_keys=ON"),
+    )
     Base.metadata.create_all(engine)
     test_session_factory = sessionmaker(bind=engine, expire_on_commit=False)
     with test_session_factory() as test_session:

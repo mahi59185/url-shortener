@@ -10,6 +10,15 @@ def test_missing_database_url_is_an_explicit_error(monkeypatch) -> None:
         config.get_database_url()
 
 
+def test_base_url_is_required_and_trailing_slash_is_removed(monkeypatch) -> None:
+    monkeypatch.delenv("BASE_URL", raising=False)
+    with pytest.raises(RuntimeError, match="BASE_URL must be set"):
+        config.get_base_url()
+
+    monkeypatch.setenv("BASE_URL", "https://short.example/")
+    assert config.get_base_url() == "https://short.example"
+
+
 @pytest.mark.parametrize(
     ("name", "getter", "expected"),
     [

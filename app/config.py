@@ -14,6 +14,13 @@ def get_database_url() -> str:
     return database_url
 
 
+def get_base_url() -> str:
+    base_url = os.environ.get("BASE_URL")
+    if not base_url:
+        raise RuntimeError("BASE_URL must be set in the environment.")
+    return base_url.rstrip("/")
+
+
 def get_redis_url() -> str:
     return os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 

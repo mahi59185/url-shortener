@@ -5,7 +5,7 @@ from sqlalchemy import engine_from_config, pool
 from alembic import context
 from app.config import get_database_url
 from app.db.base import Base
-from app.models import Link, User  # noqa: F401
+from app.models import Click, Link, User  # noqa: F401
 
 config = context.config
 
