@@ -9,7 +9,8 @@
 - M4 — Auth and security: complete and tagged `m4-complete`.
 - M5 — Nginx and replicas: complete and tagged `m5-complete`.
 - M6 — Analytics: complete and tagged m6-complete.
-- M7 and later: not started.
+- M7 — Observability: complete and tagged m7-complete.
+- M8 and later: not started.
 
 ## Decisions
 
@@ -353,6 +354,48 @@ docker compose exec db psql -U url_shortener -d url_shortener -c "SELECT indexna
 ```
 
 Always stop the stack without deleting the database volume:
+
+```cmd
+docker compose down
+```
+
+## M7 — Observability
+
+Verification: 98 tests pass at 97% coverage, Ruff is clean, Compose configuration and dashboard JSON validate, and `docker compose up --build --scale app=3` started three healthy app replicas with Prometheus and Grafana. Prometheus reported all three app targets UP with distinct IP:port `instance` labels. A live signup/login/link-creation flow succeeded; 200 redirects returned 302 and five unknown-code requests returned 404. The Prometheus expressions returned live values (example snapshot: 3.92 RPS, p95 9.8 ms, 100% cache hits, and 0% 5xx); Grafana loaded the provisioned dashboard with exactly four panels and per-replica RPS series. Scaling to one replica yielded one UP target; scaling back to three yielded three UP targets. Nginx returned 404 for public `/metrics`. Grafana emitted an image plugin `xychart` duplicate-registration error and routine migration warnings, but provisioning, datasource queries, and all dashboard panels worked.
+
+The app exports `http_requests_total` and `http_request_duration_seconds` with bounded `method`, `status_class`, and route-template labels. The latency histogram measures through the final response-body event. Unmatched paths use the fixed `unmatched` label and nonstandard methods use `OTHER`; redirect codes share the `/{short_code}` template. Histogram buckets are 2, 5, 10, 25, 50, 100, 250, and 500 ms, then 1 and 2.5 seconds. `redirect_cache_requests_total` has a `result` label of `hit` or `miss` and includes Redis read failures as misses. `/metrics` is omitted from its own HTTP instrumentation and Nginx returns 404 for that path; Prometheus reaches it directly over the internal Compose network.
+
+Each app container runs one Uvicorn process, so Prometheus multiprocess mode is not needed. Counters are local to each replica and reset when that replica restarts; Prometheus `rate()` queries handle counter resets. Prometheus DNS A-record discovery queries the Docker `app` service every five seconds. Each resolved replica IP and port becomes a separate target and `instance` label, allowing each container to be scraped directly and scale changes to be discovered on the next refresh.
+
+Prometheus and Grafana use pinned images (`prom/prometheus:v2.55.1` and `grafana/grafana:11.4.0`). Prometheus keeps up to 24 hours/256 MB of local time series in the named `prometheus_data` volume. Grafana provisions its Prometheus datasource and dashboard from files; no dashboard setup clicks or persisted Grafana volume are required. The dashboard refreshes every five seconds with a 15-minute default range and has exactly four panels: total and per-replica RPS, p95 latency, cache hit rate, and 5xx share. Cache and error ratios return zero rather than NaN when there is no traffic. Grafana credentials come from `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` in the ignored local `.env`; `.env.example` contains placeholders only.
+
+The Python dependency is pinned as `prometheus-client==0.21.1`. Run unit tests and lint:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+```
+
+For live verification, set local Grafana credentials in `.env` and use the same local Postgres, JWT, and `BASE_URL` configuration as M6. Build and start three replicas:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+docker compose config --no-interpolate
+docker compose up --build --scale app=3
+```
+
+Open `http://127.0.0.1:9090/targets` and confirm all three `url-shortener` app targets are UP. Grafana is at `http://127.0.0.1:3000`; sign in with the local credentials and open the provisioned URL Shortener dashboard. Create a link through `/docs`, send about 200 redirects and several requests for a valid-looking unknown seven-character code through Nginx at port 8000, then confirm the four panels show traffic. The per-replica RPS series should identify each instance. `GET http://127.0.0.1:8000/metrics` must return 404; the metrics endpoint is for internal scraping only.
+
+In another `cmd` window, scale down and back up and watch the Prometheus targets page for discovery updates (allow at least one five-second DNS refresh interval):
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+docker compose up --scale app=1 -d
+docker compose up --scale app=3 -d
+```
+
+When verification is complete, stop Compose without deleting either named volume:
 
 ```cmd
 docker compose down

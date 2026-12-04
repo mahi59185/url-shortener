@@ -6,6 +6,7 @@ from redis import Redis
 from redis.exceptions import RedisError
 
 from app.config import get_redis_timeout_seconds, get_redis_url
+from app.observability import REDIRECT_CACHE_REQUESTS
 
 logger = logging.getLogger(__name__)
 
@@ -42,14 +43,17 @@ class RedisLinkCache:
             logger.warning("Redis read failed; falling back to the database.", exc_info=True)
             with _counter_lock:
                 CACHE_MISSES += 1
+                REDIRECT_CACHE_REQUESTS.labels(result="miss").inc()
             return None
 
         with _counter_lock:
             if value is None:
                 CACHE_MISSES += 1
+                REDIRECT_CACHE_REQUESTS.labels(result="miss").inc()
                 logger.info("Redirect cache miss (hits=%d misses=%d)", CACHE_HITS, CACHE_MISSES)
             else:
                 CACHE_HITS += 1
+                REDIRECT_CACHE_REQUESTS.labels(result="hit").inc()
                 logger.info("Redirect cache hit (hits=%d misses=%d)", CACHE_HITS, CACHE_MISSES)
         return value
 
