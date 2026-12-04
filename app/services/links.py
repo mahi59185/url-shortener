@@ -5,6 +5,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Link
+from app.services.redirects import REDIRECT_CACHE_PREFIX
+from app.services.redis_cache import RedisLinkCache, redis_link_cache
 from app.services.short_codes import generate_short_code
 
 MAX_CODE_GENERATION_ATTEMPTS = 5
@@ -12,6 +14,20 @@ MAX_CODE_GENERATION_ATTEMPTS = 5
 
 class ShortCodeGenerationError(Exception):
     pass
+
+
+def delete_link(
+    session: Session,
+    short_code: str,
+    cache: RedisLinkCache = redis_link_cache,
+) -> bool:
+    link = session.scalar(select(Link).where(Link.short_code == short_code))
+    if link is None:
+        return False
+    link.is_active = False
+    session.commit()
+    cache.delete(f"{REDIRECT_CACHE_PREFIX}{short_code}")
+    return True
 
 
 def _is_short_code_unique_violation(error: IntegrityError) -> bool:

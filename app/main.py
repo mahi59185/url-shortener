@@ -1,8 +1,12 @@
+import logging
+
 from fastapi import FastAPI
 
 from app.api.links import router as links_router
 from app.api.redirects import router as redirects_router
 from app.config import get_database_url
+
+logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="URL Shortener")
 app.state.database_url = get_database_url()

@@ -3,9 +3,10 @@
 ## Milestone status
 
 - M0 — Setup: complete.
-- M1 — Core API: complete after checkpoint C is committed and M1 is squash-merged into `master`.
-- M2 — Dockerize: complete and verified with Docker Compose on `m2-dockerize`.
-- M3 and later: not started here.
+- M1 — Core API: complete and squash-merged into `master`.
+- M2 — Dockerize: complete and verified with Docker Compose on `master`.
+- M3 — Redis cache: implementation complete and verified with Docker Compose on `m3-redis-cache`; commit and merge are pending.
+- M4 and later: not started here.
 
 ## Decisions
 
@@ -70,6 +71,38 @@ docker compose down
 ```
 
 Do not use `docker compose down -v`; the named volume preserves PostgreSQL data between runs.
+
+## M3 — Redis cache
+
+Compose adds Redis 7 with a healthcheck; the app waits for both PostgreSQL and Redis to report healthy. The redirect path uses cache-aside with `REDIS_URL`, `REDIS_TIMEOUT_SECONDS`, `REDIRECT_CACHE_TTL_SECONDS` (default 300), and `NEGATIVE_CACHE_TTL_SECONDS` (default 30). Cache hit/miss counters are maintained in code for future metrics and logged at INFO level. Redis read/write/invalidation failures are logged and do not prevent database-backed redirects. Active-link cache entries are capped at the link's remaining lifetime; cached expired/inactive entries are rejected. Deleting a link deactivates it in the database and invalidates its cache key. Creating a link also removes any cached negative result for its new code.
+
+The tests use a fake Redis client and per-test SQLite databases; they do not require a Redis server and do not use `dev.db`.
+
+Build and run all services:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+docker compose config
+docker compose up --build
+```
+
+In another terminal, create a link through `/docs`, request its redirect once to populate the cache and again to confirm a cache hit. `docker compose logs app` shows cache hit/miss counters (the first request logs a miss and the second a hit). For continuous logs:
+
+```cmd
+docker compose logs --follow app
+```
+
+To inspect Redis keys:
+
+```cmd
+docker compose exec redis redis-cli KEYS "url_shortener:redirect:*"
+```
+
+Stop containers while preserving both database and cache data volumes:
+
+```cmd
+docker compose down
+```
 
 ## Environment setup (`cmd`)
 
