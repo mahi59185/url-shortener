@@ -4,7 +4,8 @@
 
 - M0 — Setup: complete.
 - M1 — Core API: complete after checkpoint C is committed and M1 is squash-merged into `master`.
-- M2 and later: not started here.
+- M2 — Dockerize: complete and verified with Docker Compose on `m2-dockerize`.
+- M3 and later: not started here.
 
 ## Decisions
 
@@ -22,6 +23,53 @@
 - Application and development dependencies are pinned in `requirements.txt` and `requirements-dev.txt`.
 - The project virtual environment uses Python 3.12.10. On this machine, Device Guard / Application Control blocks `.exe` launchers and the coverage C tracer; use `.\.venv\Scripts\python.exe -m <tool>`. The expected coverage C-tracer warning is harmless; coverage runs with the Python tracer.
 - M2 switches the database to PostgreSQL by changing configuration; do not add PostgreSQL, Redis, Docker, Nginx, authentication, or frontend work to M1.
+
+## M2 — Dockerize
+
+The app image uses Python 3.12 slim and runs as an unprivileged user. Compose starts the app and PostgreSQL 16, persists PostgreSQL in a named volume, waits for the database healthcheck, and applies Alembic migrations before starting Uvicorn. `DATABASE_URL` is supplied by the environment. `.env.example` contains placeholders only; never commit the local `.env`.
+
+Prepare local values in `cmd`:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+if not exist .env copy .env.example .env
+notepad .env
+```
+
+Set a local PostgreSQL password and make sure it matches the password portion of `DATABASE_URL`. Keep the password URL-safe or percent-encode special characters. The database host in `DATABASE_URL` must be `db` from inside the Compose network. Host port `5432` is used by default; if it is already occupied, set `POSTGRES_HOST_PORT=5433` in `.env` (the internal database port remains `5432`).
+
+Check Docker Desktop and Compose:
+
+```cmd
+docker version
+docker compose version
+docker info
+```
+
+Validate Compose and start/build both services:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+docker compose config
+docker compose up --build
+```
+
+The app waits until PostgreSQL reports healthy, then runs `python -m alembic upgrade head` before serving on port 8000. While Compose is running, verify health at `http://127.0.0.1:8000/health` and create/redirect links through `http://127.0.0.1:8000/docs`.
+
+Confirm the applied migration and unique short-code index:
+
+```cmd
+docker compose exec db psql -U url_shortener -d url_shortener -c "SELECT version_num FROM alembic_version;"
+docker compose exec db psql -U url_shortener -d url_shortener -c "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'links';"
+```
+
+Stop containers without deleting the database volume:
+
+```cmd
+docker compose down
+```
+
+Do not use `docker compose down -v`; the named volume preserves PostgreSQL data between runs.
 
 ## Environment setup (`cmd`)
 
