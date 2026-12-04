@@ -1,4 +1,4 @@
-# Project Notes
+git # Project Notes
 
 ## Milestone status
 
@@ -7,7 +7,8 @@
 - M2 — Dockerize: complete and verified with Docker Compose on `master`.
 - M3 — Redis cache: complete, squash-merged into `master`, and verified with Docker Compose.
 - M4 — Auth and security: implementation and Docker verification complete; not yet committed or tagged.
-- M5 and later: not started here.
+- M5 — Nginx and replicas: implementation and live verification complete; pending review, not committed or tagged.
+- M6 and later: not started.
 
 ## Decisions
 
@@ -28,7 +29,7 @@
 
 ## M2 — Dockerize
 
-The app image uses Python 3.12 slim and runs as an unprivileged user. Compose starts the app and PostgreSQL 16, persists PostgreSQL in a named volume, waits for the database healthcheck, and applies Alembic migrations before starting Uvicorn. `DATABASE_URL` is supplied by the environment. `.env.example` contains placeholders only; never commit the local `.env`.
+The app image uses Python 3.12 slim and runs as an unprivileged user. Compose starts the app and PostgreSQL 16, persists PostgreSQL in a named volume, waits for the database healthcheck, and applies Alembic migrations before serving requests. Since M5, a one-shot `migrate` service applies migrations before app replicas start. `DATABASE_URL` is supplied by the environment. `.env.example` contains placeholders only; never commit the local `.env`.
 
 Prepare local values in `cmd`:
 
@@ -38,7 +39,7 @@ if not exist .env copy .env.example .env
 notepad .env
 ```
 
-Set a local PostgreSQL password and make sure it matches the password portion of `DATABASE_URL`. Keep the password URL-safe or percent-encode special characters. The database host in `DATABASE_URL` must be `db` from inside the Compose network. Host port `5432` is used by default; if it is already occupied, set `POSTGRES_HOST_PORT=5433` in `.env` (the internal database port remains `5432`).
+Set a local PostgreSQL password and make sure it matches the password portion of `DATABASE_URL`. Keep the password URL-safe or percent-encode special characters. The database host in `DATABASE_URL` must be `db` from inside the Compose network. Since M5, PostgreSQL is not published to the host; use `docker compose exec db psql ...` for database administration. Only Nginx is host-published.
 
 Check Docker Desktop and Compose:
 
@@ -193,6 +194,91 @@ docker compose exec redis redis-cli EXISTS "url_shortener:redirect:%SHORT_CODE%"
 ```
 
 The owner delete returns 204 and the final Redis command should return 0. Stop containers with `docker compose down` (do not use `-v`).
+
+## M5 — Nginx and replicas
+
+Nginx is the only service published to the host. The app service exposes port 8000 only within Compose, so it can be scaled without host-port conflicts. Nginx passes Host, X-Real-IP, X-Forwarded-For, and X-Forwarded-Proto, and its access log includes the selected upstream address. It does not cache responses; public redirects keep their 302 status and Location header.
+
+Nginx resolves the `app` service through Docker DNS at `127.0.0.11` with a five-second validity interval. Its variable-based `proxy_pass` causes it to resolve the service name dynamically, so scaling can take up to that interval to be reflected. This avoids manual Nginx reloads, at the cost of a short convergence delay.
+
+The app trusts forwarded client IPs only when the TCP peer equals `TRUSTED_PROXY_IP=172.30.0.2`, the fixed Nginx address on the dedicated `172.30.0.0/24` proxy network. The app's dynamic addresses are constrained to `172.30.0.16/28`, outside the fixed Nginx address, so scaled app replicas cannot claim `.2`. Nginx overwrites (rather than appends to) the inbound X-Forwarded-For header with its observed remote address. Requests from any other peer ignore X-Forwarded-For. This uses the standard library and adds no dependency. Keep the proxy network and fixed addresses aligned if editing Compose; the subnet must not conflict with another Docker or host network.
+
+On this Windows Docker Desktop host, localhost requests to the published port are NATed and Nginx sees the Docker gateway address (`172.30.0.16`), not `127.0.0.1`. Nginx cannot recover an address hidden by that NAT. The separate-client check below uses two app containers as distinct network clients; in deployment, ensure the network path to Nginx preserves the actual client source address or supplies it through a separately trusted upstream proxy.
+
+Only the one-shot `migrate` service runs Alembic. Each app replica waits for that service to complete successfully and for PostgreSQL and Redis to be healthy, preventing concurrent migration attempts. The app container runs Uvicorn directly and keeps no replica-specific files or in-process request state; cache and rate-limit state remain in Redis, and persistent application data remains in PostgreSQL.
+
+Create `.env` from the placeholder template if necessary, set a local database password and a locally generated JWT secret, and do not display or commit `.env`:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+if not exist .env copy .env.example .env
+notepad .env
+```
+
+Check Docker Desktop, validate the Compose file without interpolating local values, and start three replicas:
+
+```cmd
+docker version
+docker compose version
+docker info
+docker compose config --no-interpolate
+docker compose up --build --scale app=3
+```
+
+In another `cmd` window, send 30 requests through Nginx and inspect the Nginx access log. Each `upstream=` value identifies the app replica that handled that request; requests should appear across all three replica addresses:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+for /L %i in (1,1,30) do @curl.exe -sS -o NUL -w "%{http_code}\n" http://127.0.0.1:8000/health
+docker compose logs --since=2m nginx
+```
+
+The end-to-end auth check uses a unique email and a locally chosen password of at least 12 characters. Sign up and log in, then copy the returned token to `TOKEN`. Copy the create response's `short_code` to `SHORT_CODE`; the redirect request deliberately has no authorization header and should return 302 with a `Location` header:
+
+```cmd
+set API=http://127.0.0.1:8000
+set EMAIL=m5-user@example.test
+set PASSWORD=choose-a-local-password-of-12-chars
+curl.exe -i -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"%PASSWORD%\"}" %API%/auth/signup
+curl.exe -i -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"%PASSWORD%\"}" %API%/auth/login
+set TOKEN=PASTE_ACCESS_TOKEN_HERE
+curl.exe -i -H "Authorization: Bearer %TOKEN%" -H "Content-Type: application/json" -d "{\"original_url\":\"https://example.com/m5-check\"}" %API%/links
+set SHORT_CODE=PASTE_SHORT_CODE_HERE
+curl.exe -i %API%/%SHORT_CODE%
+curl.exe -i -X DELETE -H "Authorization: Bearer %TOKEN%" %API%/links/%SHORT_CODE%
+```
+
+To confirm per-client rate-limit isolation in Compose, start with a fresh Redis rate-limit window and list the app container IDs. Send 11 invalid logins from one container (the last should be 429), then one from a different container (it should still be 401):
+
+```cmd
+docker ps --filter label=com.docker.compose.service=app --format "{{.Names}} {{.ID}}"
+docker exec APP_CONTAINER_A python -c "import http.client,json; d=json.dumps({'email':'m5-probe@example.test','password':'Wrong-local-password'}); print([(lambda c:(c.request('POST','/auth/login',d,{'Content-Type':'application/json'}),c.getresponse().status)[1])(http.client.HTTPConnection('nginx',80)) for _ in range(11)])"
+docker exec APP_CONTAINER_B python -c "import http.client,json; d=json.dumps({'email':'m5-probe@example.test','password':'Wrong-local-password'}); c=http.client.HTTPConnection('nginx',80); c.request('POST','/auth/login',d,{'Content-Type':'application/json'}); print(c.getresponse().status)"
+```
+
+To confirm the default per-IP login limit (10 requests per 60 seconds) and its `Retry-After` header, send ten invalid login attempts from the same client IP after the successful login above. The first nine should return 401; the tenth should return 429 with `Retry-After` because the successful login used one request from the window. Redis failures fail open with a warning; redirects are not rate limited.
+
+```cmd
+for /L %i in (1,1,9) do @curl.exe -sS -o NUL -w "%{http_code}\n" -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"WrongPasswordForRateLimit\"}" %API%/auth/login
+curl.exe -i -H "Content-Type: application/json" -d "{\"email\":\"%EMAIL%\",\"password\":\"WrongPasswordForRateLimit\"}" %API%/auth/login
+```
+
+Scaling changes may take up to five seconds to propagate through Nginx's Docker DNS cache. Scale down and back up with:
+
+```cmd
+docker compose up --scale app=1 -d
+curl.exe -i http://127.0.0.1:8000/health
+docker compose up --scale app=3 -d
+curl.exe -i http://127.0.0.1:8000/health
+```
+
+When verification is complete, stop services without deleting the PostgreSQL named volume:
+
+```cmd
+docker compose down
+```
+
+Never use `docker compose down -v` or remove the volume as part of routine M5 verification.
 
 ## Run the API and try it in `/docs`
 

@@ -15,6 +15,7 @@ from app.services.auth import (
     create_access_token,
     create_user,
 )
+from app.services.client_ip import get_client_ip
 from app.services.rate_limiter import (
     RedisRateLimiter,
     enforce_rate_limit,
@@ -22,10 +23,6 @@ from app.services.rate_limiter import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-def _client_ip(request: Request) -> str:
-    return request.client.host if request.client is not None else "unknown"
 
 
 @router.post("/signup", response_model=UserRead, status_code=status.HTTP_201_CREATED)
@@ -38,7 +35,7 @@ def signup(
     enforce_rate_limit(
         limiter,
         scope="signup",
-        identity=_client_ip(request),
+        identity=get_client_ip(request),
         limit=get_signup_rate_limit(),
         window_seconds=get_rate_limit_window_seconds(),
     )
@@ -61,7 +58,7 @@ def login(
     enforce_rate_limit(
         limiter,
         scope="login",
-        identity=_client_ip(request),
+        identity=get_client_ip(request),
         limit=get_login_rate_limit(),
         window_seconds=get_rate_limit_window_seconds(),
     )
