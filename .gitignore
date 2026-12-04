@@ -1,5 +1,6 @@
 .venv/
 venv/
+alembic.ini.backup
 __pycache__/
 *.py[cod]
 .pytest_cache/
