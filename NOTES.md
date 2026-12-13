@@ -13,7 +13,7 @@
 - M8 — Load testing: complete.
 - M9 — CI/CD: complete, pushed to `origin/master`, CI green, and tagged `m9-complete`.
 - M10 — Kubernetes: skipped for now.
-- M11 — Polish: documentation complete; screenshots pending.
+- M11 — Polish: complete; tagged m11-complete after the screenshots were added.
 
 ## Decisions
 
@@ -547,3 +547,24 @@ Validation:
 - Links, image paths, API routes, and documented Compose commands were checked against the repository.
 
 Suggested commit: `M11: Polish project documentation`. Create the `m11-complete` tag only after the missing screenshots are added and you confirm.
+
+## Shortify UI (branch `ui-pages`)
+
+FastAPI serves the Shortify landing page at `/`, plus `/login`, `/signup`, `/logout`, `/dashboard`, `/dashboard/links`, `/dashboard/links/{short_code}`, and `/dashboard/analytics`. The legacy `/analytics` route now returns a 302 to `/dashboard/analytics`. UI routes are registered before the one-segment `/{short_code}` redirect route; fixed page paths cannot match a valid seven-character base62 code. Redirect logic and existing API response shapes remain unchanged.
+
+The UI reuses the authenticated `/links`, per-link `/links/{short_code}/stats`, and `/links/{short_code}/qr` endpoints; no summary endpoint or dependency was added. Dashboard analytics aggregate the existing per-link stats with at most four concurrent requests, so request count grows with the user's number of links. The API returns at most ten referrers per link, so aggregate referrers are based on those per-link top-ten lists. Deleting a link deactivates it; history retains it with an Inactive status.
+
+The bearer JWT stays in `sessionStorage`, survives same-tab navigation and refresh, and is never placed in a URL. Because JavaScript can read it, XSS remains a token-exposure risk; user values are inserted as text, destination links are limited to HTTP(S), and the UI pages use a restrictive CSP. Chart.js 4.4.9 is loaded with SRI. Theme preference is remembered in `localStorage`, with `prefers-color-scheme` used initially; clipboard reading is opt-in and off by default. Existing JWT expiry remains 30 minutes, and an API 401 clears the session and returns to login with a session-expired notice.
+
+UI metrics use fixed route templates rather than user-specific path labels. Static `/assets/` requests are excluded from HTTP request metrics. The UI remains stateless for three app replicas behind Nginx.
+
+Verification:
+
+- `.\.venv\Scripts\python.exe -m pytest -q`: 118 passed; 97% coverage.
+- `.\.venv\Scripts\python.exe -m ruff check .`: clean.
+- `docker compose config --no-interpolate`: valid.
+- `git diff --check`: clean.
+- Live browser checks on three app replicas covered account flow, creating and redirecting links, real history/statistics, detail chart/referrers/QR, copy, responsive expandable history, delete confirmation/deactivation, refresh, and Back/Forward. The legacy `/analytics` route redirects to the new statistics page.
+- Live demo stack command: `docker compose up --build -d --scale app=3`. It remains running; stop it with `docker compose down` (do not use `-v`).
+
+Suggested commit: `Add Shortify multi-page web UI`.

@@ -166,7 +166,7 @@ def test_qr_endpoint_returns_svg_for_configured_base_url(
     assert encoded == ["https://short.example/QrCode1"]
 
 
-def test_qr_endpoint_obeys_owner_privacy_and_page_is_served(
+def test_qr_endpoint_obeys_owner_privacy_and_legacy_analytics_redirects(
     client: TestClient, session, auth_headers: dict[str, str]
 ) -> None:
     legacy = Link(short_code="Legacy1", original_url="https://legacy.example/")
@@ -176,10 +176,8 @@ def test_qr_endpoint_obeys_owner_privacy_and_page_is_served(
     assert client.get("/links/Legacy1/qr", headers=auth_headers).status_code == 404
     response = client.get("/analytics")
 
-    assert response.status_code == 200
-    assert "chart.js@4.4.9" in response.text
-    assert "localStorage" not in response.text
-    assert "bearerToken" in response.text
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/analytics"
 
 
 def test_qr_endpoint_requires_auth_and_hides_links_owned_by_another_user(

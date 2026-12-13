@@ -1,9 +1,8 @@
 from io import BytesIO
-from pathlib import Path
 
 import segno
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from fastapi.responses import FileResponse
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,7 +14,6 @@ from app.schemas.analytics import LinkStats
 from app.services.clicks import get_link_stats
 
 router = APIRouter()
-ANALYTICS_PAGE = Path(__file__).resolve().parents[1] / "static" / "analytics.html"
 
 
 def _get_owned_link(session: Session, short_code: str, user_id: int) -> Link:
@@ -55,6 +53,6 @@ def link_qr(
     return Response(output.getvalue(), media_type="image/svg+xml")
 
 
-@router.get("/analytics", response_class=FileResponse, include_in_schema=False)
-def analytics_page() -> FileResponse:
-    return FileResponse(ANALYTICS_PAGE, media_type="text/html")
+@router.get("/analytics", include_in_schema=False)
+def analytics_page() -> RedirectResponse:
+    return RedirectResponse("/dashboard/analytics", status_code=status.HTTP_302_FOUND)

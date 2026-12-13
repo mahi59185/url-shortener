@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/assets/shortify-logo.svg">
+  <title>Link details · Shortify</title>
+  <link rel="stylesheet" href="/assets/ui.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js" integrity="sha384-b0GXujLkk9eYYSmcSfoyZbfyElGAQnDyY0skCHSG6w3JgTMFnz11ggrTAr7seu9f" crossorigin="anonymous" defer></script>
+  <script src="/assets/ui.js" defer></script>
+</head>
+<body data-page="detail">
+  <header class="app-header">
+    <a class="brand" href="/dashboard">
+      <img class="brand-mark" src="/assets/shortify-logo.svg" alt="Shortify">
+      <span>Shortify</span>
+    </a>
+    <div class="account-tools">
+      <span class="welcome">Welcome, <strong id="user-email"></strong></span>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch color theme"><span class="theme-symbol" aria-hidden="true">◐</span><span id="theme-label">Dark theme</span></button>
+      <a class="logout-link" href="/logout">Logout</a>
+    </div>
+  </header>
+  <nav class="account-tabs" aria-label="Account pages">
+    <a href="/dashboard/links" aria-current="page">History</a>
+    <a href="/dashboard/analytics">Statistics</a>
+  </nav>
+  <main class="content-wrap">
+    <p><a href="/dashboard/links">← Back to History</a></p>
+    <section class="page-heading">
+      <p class="eyebrow">Link details</p>
+      <h1 id="short-code-heading">Link details</h1>
+      <p id="page-notice" class="notice" role="status" aria-live="polite"></p>
+    </section>
+    <p id="detail-loading" role="status">Loading link details...</p>
+    <p id="detail-error" class="form-message" role="alert" aria-live="assertive"></p>
+    <section id="detail-content" class="detail-grid" hidden>
+      <article class="surface">
+        <p class="eyebrow">Destination</p>
+        <a id="original-url" class="breakable" target="_blank" rel="noopener noreferrer"></a>
+        <p class="detail-clicks"><strong id="total-clicks">0</strong> clicks</p>
+        <div class="button-row">
+          <button id="copy-url" class="secondary-button" type="button">Copy short link</button>
+          <span id="copy-message" role="status" aria-live="polite"></span>
+        </div>
+        <div id="detail-delete" class="delete-area"></div>
+      </article>
+      <article class="surface">
+        <p class="eyebrow">Last 30 days</p>
+        <h2>Clicks per day</h2>
+        <div class="chart-container"><canvas id="click-chart" aria-label="Clicks per day chart" role="img"></canvas></div>
+        <h2 class="section-subheading">Top referrers</h2>
+        <p id="referrers-empty" class="hint" hidden>No referrers yet.</p>
+        <ol id="referrer-list" class="referrer-list"></ol>
+      </article>
+      <article class="surface qr-panel">
+        <p class="eyebrow">Share</p>
+        <h2>QR code</h2>
+        <p id="qr-loading" role="status">Loading QR code...</p>
+        <img id="qr-image" class="qr-large" alt="QR code for this short link" hidden>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

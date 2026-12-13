@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/assets/shortify-logo.svg">
+  <title>Statistics · Shortify</title>
+  <link rel="stylesheet" href="/assets/ui.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js" integrity="sha384-b0GXujLkk9eYYSmcSfoyZbfyElGAQnDyY0skCHSG6w3JgTMFnz11ggrTAr7seu9f" crossorigin="anonymous" defer></script>
+  <script src="/assets/ui.js" defer></script>
+</head>
+<body data-page="analytics">
+  <header class="app-header">
+    <a class="brand" href="/dashboard">
+      <img class="brand-mark" src="/assets/shortify-logo.svg" alt="Shortify">
+      <span>Shortify</span>
+    </a>
+    <div class="account-tools">
+      <span class="welcome">Welcome, <strong id="user-email"></strong></span>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch color theme"><span class="theme-symbol" aria-hidden="true">◐</span><span id="theme-label">Dark theme</span></button>
+      <a class="logout-link" href="/logout">Logout</a>
+    </div>
+  </header>
+  <nav class="account-tabs" aria-label="Account pages">
+    <a href="/dashboard/links">History</a>
+    <a href="/dashboard/analytics" aria-current="page">Statistics</a>
+  </nav>
+  <main class="content-wrap">
+    <section class="page-heading">
+      <p class="eyebrow">Your performance</p>
+      <h1>Statistics</h1>
+      <p>Daily clicks across your links. The existing API returns each link's top 10 referrers.</p>
+    </section>
+    <p id="page-notice" class="notice" role="status" aria-live="polite"></p>
+    <p id="analytics-loading" role="status">Loading your statistics...</p>
+    <p id="analytics-error" class="form-message" role="alert" aria-live="assertive"></p>
+    <p id="analytics-empty" class="empty-state" hidden>No links yet. <a href="/dashboard">Shorten your first URL</a>.</p>
+    <section id="analytics-content" class="analytics-grid" hidden>
+      <article class="surface">
+        <p class="eyebrow">Last 30 days</p>
+        <h2>Clicks per day</h2>
+        <div class="chart-container large"><canvas id="analytics-chart" aria-label="Combined clicks per day over the last 30 days" role="img"></canvas></div>
+      </article>
+      <article class="surface">
+        <p class="eyebrow">Sources</p>
+        <h2>Top referrers</h2>
+        <p id="analytics-referrers-empty" class="hint" hidden>No referrers yet.</p>
+        <ol id="analytics-referrer-list" class="referrer-list"></ol>
+        <p class="hint">Combined from the top 10 referrers returned for each link.</p>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

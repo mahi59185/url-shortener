@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/assets/shortify-logo.svg">
+  <title>Shortify · Shorten your links</title>
+  <link rel="stylesheet" href="/assets/ui.css">
+  <script src="/assets/ui.js" defer></script>
+</head>
+<body data-page="landing">
+  <div class="landing-shell">
+    <header class="public-header">
+      <a class="brand" href="/">
+        <img class="brand-mark" src="/assets/shortify-logo.svg" alt="Shortify">
+        <span>Shortify</span>
+      </a>
+      <div class="public-actions">
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch color theme"><span class="theme-symbol" aria-hidden="true">◐</span><span id="theme-label">Dark theme</span></button>
+        <div id="landing-guest-actions" class="public-actions">
+          <a class="text-button" href="/login">Log in</a>
+          <a class="primary-button button-link" href="/signup">Register</a>
+        </div>
+        <div id="landing-user-actions" hidden>
+          <a class="primary-button button-link" href="/dashboard">Dashboard</a>
+        </div>
+      </div>
+    </header>
+    <main class="landing-main">
+      <p class="eyebrow">Links, made lighter</p>
+      <h1>Long links out.<br><span class="headline-accent">Shortify links in.</span></h1>
+      <p class="landing-copy">A clean, quick way to shorten a URL and see how it gets used.</p>
+      <form id="shorten-form" class="shorten-bar" novalidate>
+        <label class="visually-hidden" for="shorten-url">URL to shorten</label>
+        <svg class="input-link-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 14.8 7.5 16.5a3.1 3.1 0 0 1-4.4-4.4l3.2-3.2a3.1 3.1 0 0 1 4.4 0M14.8 9.2l1.7-1.7a3.1 3.1 0 0 1 4.4 4.4l-3.2 3.2a3.1 3.1 0 0 1-4.4 0M8.8 15.2l6.4-6.4"/></svg>
+        <input id="shorten-url" name="url" type="url" inputmode="url" placeholder="Paste a long URL to shorten" required>
+        <button class="primary-button" type="submit">Shorten</button>
+      </form>
+      <p id="shorten-message" class="form-message" role="alert" aria-live="assertive"></p>
+      <p id="page-notice" class="notice" role="status" aria-live="polite"></p>
+      <div id="short-url-result" class="short-url-result" hidden>
+        <a id="short-url-link" class="breakable" target="_blank" rel="noopener noreferrer"></a>
+        <button id="copy-short-url" class="secondary-button" type="button">Copy</button>
+        <span id="copy-message" role="status" aria-live="polite"></span>
+      </div>
+      <p class="landing-note">Sign in to create links and view your click history.</p>
+    </main>
+    <footer class="landing-footer">Your links. Your data. Your Shortify.</footer>
+  </div>
+</body>
+</html>

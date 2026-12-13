@@ -128,6 +128,68 @@ def test_metrics_endpoint_is_not_counted_in_its_own_request_metrics(client) -> N
     assert 'route="/metrics"' not in after
 
 
+def test_ui_detail_route_uses_a_template_label(client) -> None:
+    before = client.get("/metrics").text
+
+    assert client.get("/dashboard/links/Abc1234").status_code == 200
+    assert client.get("/dashboard/links/Xyz5678").status_code == 200
+
+    after = client.get("/metrics").text
+    labels = {
+        "method": "GET",
+        "status_class": "2xx",
+        "route": "/dashboard/links/{short_code}",
+    }
+    assert _sample_value(after, "http_requests", "http_requests_total", labels) == (
+        _sample_value(before, "http_requests", "http_requests_total", labels) + 2
+    )
+    assert "route=\"Abc1234\"" not in after
+    assert "route=\"Xyz5678\"" not in after
+
+
+def test_ui_page_routes_use_fixed_metrics_labels(client) -> None:
+    paths = {
+        "/": "/",
+        "/dashboard/links": "/dashboard/links",
+        "/dashboard/analytics": "/dashboard/analytics",
+    }
+    before = client.get("/metrics").text
+
+    for path in paths:
+        assert client.get(path).status_code == 200
+
+    after = client.get("/metrics").text
+    for path, route in paths.items():
+        labels = {"method": "GET", "status_class": "2xx", "route": route}
+        assert _sample_value(after, "http_requests", "http_requests_total", labels) == (
+            _sample_value(before, "http_requests", "http_requests_total", labels) + 1
+        )
+    assert "route=\"Abc1234\"" not in after
+
+
+def test_static_assets_do_not_increment_http_metrics(client) -> None:
+    before = client.get("/metrics").text
+    before_total = sum(
+        sample.value
+        for family in text_string_to_metric_families(before)
+        if family.name == "http_requests"
+        for sample in family.samples
+        if sample.name == "http_requests_total"
+    )
+
+    assert client.get("/assets/ui.js").status_code == 200
+    after = client.get("/metrics").text
+    after_total = sum(
+        sample.value
+        for family in text_string_to_metric_families(after)
+        if family.name == "http_requests"
+        for sample in family.samples
+        if sample.name == "http_requests_total"
+    )
+
+    assert after_total == before_total
+
+
 def test_nonstandard_method_uses_bounded_label() -> None:
     async def responder(scope, receive, send) -> None:
         await send({"type": "http.response.start", "status": 404, "headers": []})

@@ -40,7 +40,12 @@ class HttpMetricsMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"] == "/metrics":
+        if (
+            scope["type"] != "http"
+            or scope["path"] == "/metrics"
+            or scope["path"] == "/assets"
+            or scope["path"].startswith("/assets/")
+        ):
             await self.app(scope, receive, send)
             return
 

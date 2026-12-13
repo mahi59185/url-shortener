@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/assets/shortify-logo.svg">
+  <title>Register · Shortify</title>
+  <link rel="stylesheet" href="/assets/ui.css">
+  <script src="/assets/ui.js" defer></script>
+</head>
+<body data-page="signup">
+  <div class="auth-shell">
+    <header class="public-header">
+      <a class="brand" href="/">
+        <img class="brand-mark" src="/assets/shortify-logo.svg" alt="Shortify">
+        <span>Shortify</span>
+      </a>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch color theme"><span class="theme-symbol" aria-hidden="true">◐</span><span id="theme-label">Dark theme</span></button>
+    </header>
+    <main class="auth-card">
+      <p class="eyebrow">Get started</p>
+      <h1>Create your account</h1>
+      <p id="page-notice" class="notice" role="status" aria-live="polite"></p>
+      <form id="signup-form" novalidate>
+        <label for="signup-email">Email</label>
+        <input id="signup-email" name="email" type="email" autocomplete="username" required>
+        <label for="signup-password">Password</label>
+        <input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="12" required>
+        <p class="hint">Use at least 12 characters.</p>
+        <button class="primary-button" type="submit">Register</button>
+        <p id="form-message" class="form-message" role="alert" aria-live="assertive"></p>
+      </form>
+      <p class="auth-switch">Already registered? <a href="/login">Log in</a></p>
+    </main>
+  </div>
+</body>
+</html>
