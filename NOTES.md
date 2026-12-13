@@ -11,8 +11,9 @@
 - M6 — Analytics: complete and tagged m6-complete.
 - M7 — Observability: complete and tagged m7-complete.
 - M8 — Load testing: complete.
-- M9 — CI/CD: implementation complete; tag m9-complete to be created after the first green GitHub Actions run.
-- M10 and later: not started.
+- M9 — CI/CD: complete, pushed to `origin/master`, CI green, and tagged `m9-complete`.
+- M10 — Kubernetes: skipped for now.
+- M11 — Polish: documentation complete; screenshots pending.
 
 ## Decisions
 
@@ -529,4 +530,20 @@ Workflow syntax was validated with the checksum-verified official `actionlint` v
 actionlint .github\workflows\ci.yml
 ```
 
-The local checks passed; no workflow run, push, or Git tag has been created. Suggested commit: `M9: Add CI/CD and GHCR publishing`. Create the `m9-complete` tag only after approval.
+Current project state: M9 is complete; the GitHub Actions run is green, the commit is pushed to `origin/master`, and the `m9-complete` tag exists.
+
+## M11 — Polish
+
+Status: documentation complete; analytics and Grafana screenshots remain pending. No application code, tests, migrations, Compose files, monitoring files, workflows, or license were changed or added. M10 remains skipped.
+
+`README.md` now documents the architecture, API, design and security decisions, local Compose run steps, limitations, CI/GHCR pipeline, and actual M8 results. It retains the existing CI badge. The comparison chart is linked from `loadtest/results/comparison.png`; the table records the measured values and notes the 10 requests/second load and single-laptop caveat.
+
+`docs/screenshots/` does not exist, so the README does not invent screenshot links. The missing screenshots are the analytics page and Grafana dashboard. `DEMO_SCRIPT.md` provides a timed live walkthrough using the existing app and comparison chart.
+
+Validation:
+
+- `.\.venv\Scripts\python.exe -m pytest -q`: 103 passed; 97% coverage.
+- `docker compose config --no-interpolate`: passed.
+- Links, image paths, API routes, and documented Compose commands were checked against the repository.
+
+Suggested commit: `M11: Polish project documentation`. Create the `m11-complete` tag only after the missing screenshots are added and you confirm.
