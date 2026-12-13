@@ -219,6 +219,31 @@ def test_redis_failure_falls_back_to_database_and_logs_warning(
     assert "Redis write failed" in caplog.text
 
 
+def test_disabled_redirect_cache_skips_redis_and_reads_database(
+    session: Session, monkeypatch, caplog
+) -> None:
+    fake = FakeRedis()
+    fake.fail_reads = True
+    fake.fail_writes = True
+    cache = RedisLinkCache(client=fake, enabled=False)
+    link = Link(short_code="NoCache1", original_url="https://database.example/")
+    session.add(link)
+    session.commit()
+    monkeypatch.setattr(redis_cache, "CACHE_HITS", 0)
+    monkeypatch.setattr(redis_cache, "CACHE_MISSES", 0)
+
+    with caplog.at_level(logging.WARNING):
+        result = get_redirectable_link(session, "NoCache1", cache)
+
+    assert result is not None
+    assert result.original_url == "https://database.example/"
+    assert fake.values == {}
+    assert fake.deleted == []
+    assert "Redis read failed" not in caplog.text
+    assert "Redis write failed" not in caplog.text
+    assert redis_cache.get_cache_counters() == (0, 1)
+
+
 def test_expired_cached_link_is_deleted_and_never_redirected(session: Session) -> None:
     fake = FakeRedis()
     cache = RedisLinkCache(client=fake)

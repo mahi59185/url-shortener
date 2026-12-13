@@ -37,6 +37,15 @@ def get_negative_cache_ttl_seconds() -> int:
     return int(os.environ.get("NEGATIVE_CACHE_TTL_SECONDS", "30"))
 
 
+def get_redirect_cache_enabled() -> bool:
+    value = os.environ.get("REDIRECT_CACHE_ENABLED", "true").strip().lower()
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    raise ValueError("REDIRECT_CACHE_ENABLED must be 'true' or 'false'.")
+
+
 def get_jwt_secret() -> str:
     secret = os.environ.get("JWT_SECRET")
     if not secret:

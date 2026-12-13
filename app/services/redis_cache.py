@@ -5,7 +5,11 @@ from typing import Protocol
 from redis import Redis
 from redis.exceptions import RedisError
 
-from app.config import get_redis_timeout_seconds, get_redis_url
+from app.config import (
+    get_redirect_cache_enabled,
+    get_redis_timeout_seconds,
+    get_redis_url,
+)
 from app.observability import REDIRECT_CACHE_REQUESTS
 
 logger = logging.getLogger(__name__)
@@ -24,8 +28,14 @@ class RedisClient(Protocol):
 
 
 class RedisLinkCache:
-    def __init__(self, client: RedisClient | None = None) -> None:
-        if client is None:
+    def __init__(
+        self,
+        client: RedisClient | None = None,
+        *,
+        enabled: bool | None = None,
+    ) -> None:
+        self._enabled = get_redirect_cache_enabled() if enabled is None else enabled
+        if client is None and self._enabled:
             timeout = get_redis_timeout_seconds()
             client = Redis.from_url(
                 get_redis_url(),
@@ -37,6 +47,15 @@ class RedisLinkCache:
 
     def get(self, key: str) -> str | None:
         global CACHE_HITS, CACHE_MISSES
+        if not self._enabled:
+            with _counter_lock:
+                CACHE_MISSES += 1
+                REDIRECT_CACHE_REQUESTS.labels(result="miss").inc()
+            return None
+
+        if self._client is None:
+            raise RuntimeError("Redis client is unavailable while redirect caching is enabled.")
+
         try:
             value = self._client.get(key)
         except RedisError:
@@ -58,12 +77,22 @@ class RedisLinkCache:
         return value
 
     def set(self, key: str, value: str, ttl_seconds: int) -> None:
+        if not self._enabled:
+            return
+        if self._client is None:
+            raise RuntimeError("Redis client is unavailable while redirect caching is enabled.")
+
         try:
             self._client.setex(key, ttl_seconds, value)
         except RedisError:
             logger.warning("Redis write failed; continuing without caching.", exc_info=True)
 
     def delete(self, key: str) -> None:
+        if not self._enabled:
+            return
+        if self._client is None:
+            raise RuntimeError("Redis client is unavailable while redirect caching is enabled.")
+
         try:
             self._client.delete(key)
         except RedisError:

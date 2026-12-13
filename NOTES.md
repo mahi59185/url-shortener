@@ -10,7 +10,8 @@
 - M5 — Nginx and replicas: complete and tagged `m5-complete`.
 - M6 — Analytics: complete and tagged m6-complete.
 - M7 — Observability: complete and tagged m7-complete.
-- M8 and later: not started.
+- M8 — Load testing: complete.
+- M9 and later: not started.
 
 ## Decisions
 
@@ -400,6 +401,62 @@ When verification is complete, stop Compose without deleting either named volume
 ```cmd
 docker compose down
 ```
+
+## M8 — Load testing
+
+Verification: 103 tests pass at 97% coverage, Ruff is clean, the load-test Compose override validates, and both k6 summary exports, the comparison PNG, and the Markdown table were generated. Each run used three app replicas, a 30-second warm-up at 2 requests/second, then 2 minutes at 10 requests/second with the same profile: 95% valid short codes and 5% unknown codes. Redirects were not followed. Each retained k6 run created one unique user and 100 links through Nginx during setup, then reused its token and codes for warm-up and measured requests; signup, login, and link creation were not in the hot loop. Both runs passed all status checks, had zero dropped iterations, and reported a 0% unexpected-response rate. The setup-created users, links, and click rows remain in the preserved PostgreSQL volume for inspection.
+
+The measured comparison was:
+
+| Metric | With Redis | Without Redis |
+| --- | ---: | ---: |
+| RPS | 10.01 | 10.01 |
+| p50 latency | 9.16 ms | 8.92 ms |
+| p95 latency | 12.16 ms | 13.09 ms |
+| p99 latency | 15.06 ms | 19.35 ms |
+| Unexpected response rate | 0.000% | 0.000% |
+
+These are single-laptop results, not a production capacity claim. The Windows host has an Intel Core 5 120U CPU, 12 logical processors, and 15.7 GiB RAM. Docker Desktop's Linux engine, k6, Nginx, all three app replicas, PostgreSQL, Redis, Prometheus, and Grafana share the same machine and compete for CPU and other resources. The k6 container connects to `http://nginx:80` on the Compose `app_proxy` network, so it measures the Nginx route rather than calling replicas directly; same-host traffic avoids host-port/NAT traversal but does not model a remote client.
+
+`docker-compose.loadtest.yml` adds a profile-scoped `grafana/k6:0.54.0` service and raises only the test setup limits (signup 20/minute, login 20/minute, link creation 200/minute). Normal Compose configuration and its default rate limits are unchanged. Redirects are not rate limited, and Redis remains online in both modes for rate limiting. `REDIRECT_CACHE_ENABLED` defaults to `true`; setting it to `false` bypasses Redis cache reads and writes without attempting a Redis connection, avoiding M3 fail-open timeout latency. Bypassed lookups are recorded as cache misses. Grafana showed the cache hit rate rise during the Redis run and fall to 0% during the uncached run. k6's built-in `http_req_failed` also counts the intentional 404 responses; use the script's status checks and `measured_redirect_error_rate` for the unexpected-response rate.
+
+The only result files retained are `loadtest/results/with-redis.json`, `loadtest/results/without-redis.json`, `loadtest/results/comparison.png`, and `loadtest/results/comparison.md`. Matplotlib is pinned as a development-only dependency for PNG creation.
+
+To reproduce from `cmd`, ensure local `.env` contains the existing database/JWT settings and local Grafana credentials; no secret values belong in this file or in Git. For this host, set `BASE_URL=http://127.0.0.1:8000` and provide `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` in the current terminal environment. The password used for the live run was temporary and was not recorded. Validate and start three replicas:
+
+```cmd
+cd /d "D:\mahesh official\project FFFF"
+set BASE_URL=http://127.0.0.1:8000
+set GRAFANA_ADMIN_USER=YOUR_LOCAL_GRAFANA_USER
+set GRAFANA_ADMIN_PASSWORD=YOUR_PRIVATE_LOCAL_PASSWORD
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up --build --scale app=3 -d
+```
+
+In the same terminal, run the cached case, switch only the app environment, allow Nginx's DNS refresh interval to pass, and run the uncached case:
+
+```cmd
+set REDIRECT_CACHE_ENABLED=true
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml run --rm k6 run --summary-export=/results/with-redis.json /scripts/redirects.js
+set REDIRECT_CACHE_ENABLED=false
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d --no-deps --force-recreate --scale app=3 app
+timeout /t 6 /nobreak
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml run --rm k6 run --summary-export=/results/without-redis.json /scripts/redirects.js
+.\.venv\Scripts\python.exe loadtest\compare_results.py --with-redis loadtest\results\with-redis.json --without-redis loadtest\results\without-redis.json --output-dir loadtest\results
+```
+
+The k6 container resolves `nginx` on the shared Compose network and sends requests to its internal port 80. During each run, open the Grafana dashboard at `http://127.0.0.1:3000/d/url-shortener-overview/url-shortener-observability` to view RPS, p95 latency, and cache hit rate. Restore the ordinary Compose configuration (cache defaults on and test-only rate overrides are absent), then stop the stack without deleting the PostgreSQL volume:
+
+```cmd
+set REDIRECT_CACHE_ENABLED=true
+docker compose -f docker-compose.yml up -d --scale app=3
+docker compose down
+```
+
+The live run used the same `docker compose down` cleanup and preserved the PostgreSQL named volume.
 
 ## Run the API and try it in `/docs`
 

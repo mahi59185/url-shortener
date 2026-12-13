@@ -19,6 +19,31 @@ def test_base_url_is_required_and_trailing_slash_is_removed(monkeypatch) -> None
     assert config.get_base_url() == "https://short.example"
 
 
+def test_redirect_cache_is_enabled_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("REDIRECT_CACHE_ENABLED", raising=False)
+
+    assert config.get_redirect_cache_enabled() is True
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("true", True), ("false", False)],
+)
+def test_redirect_cache_enabled_setting_accepts_explicit_boolean(
+    monkeypatch, value: str, expected: bool
+) -> None:
+    monkeypatch.setenv("REDIRECT_CACHE_ENABLED", value)
+
+    assert config.get_redirect_cache_enabled() is expected
+
+
+def test_redirect_cache_enabled_setting_rejects_invalid_values(monkeypatch) -> None:
+    monkeypatch.setenv("REDIRECT_CACHE_ENABLED", "sometimes")
+
+    with pytest.raises(ValueError, match="REDIRECT_CACHE_ENABLED must be"):
+        config.get_redirect_cache_enabled()
+
+
 @pytest.mark.parametrize(
     ("name", "getter", "expected"),
     [
