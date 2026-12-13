@@ -11,7 +11,8 @@
 - M6 — Analytics: complete and tagged m6-complete.
 - M7 — Observability: complete and tagged m7-complete.
 - M8 — Load testing: complete.
-- M9 and later: not started.
+- M9 — CI/CD: implementation complete; tag m9-complete to be created after the first green GitHub Actions run.
+- M10 and later: not started.
 
 ## Decisions
 
@@ -486,3 +487,46 @@ cd /d "D:\mahesh official\project FFFF"
 ```
 
 The suite covers create validation, short-code format and collision retry, duplicate-code integrity races and retry exhaustion, redirects and stored redirect targets, inactive and expired links, malformed codes, `/health`, and `/docs`. The coverage target is approximately 80% with no hard threshold. On this machine pytest-cov reports the expected Application Control warning when the coverage C tracer cannot load.
+
+## M9 — CI/CD
+
+`.github/workflows/ci.yml` runs for pushes to `master`, pushes of tags matching `m*-complete` or `v*`, and pull requests targeting `master`. Concurrency is grouped by workflow and ref, with stale runs cancelled. The checks job uses Python 3.12 with pip caching, installs `requirements-dev.txt`, runs Ruff and pytest with coverage, runs `pip-audit` against `requirements.txt`, and validates Compose using dummy environment values. Tests use SQLite and fake Redis/cache/rate-limit implementations, so no service containers are needed.
+
+The workflow builds the Dockerfile on every push and pull request. The no-push build job has `contents: read`; a separate push-only job runs after checks and the build, authenticates to GHCR with the built-in `GITHUB_TOKEN`, and alone has `packages: write`. The publish job rebuilds the image to push it, keeping package-write permissions out of the general build and PR jobs. The lowercase image name is `ghcr.io/mahi59185/url-shortener`. Tags are `sha-<short>` for every publish, `latest` on `master`, and the matching Git tag. `docker/metadata-action` supplies `org.opencontainers.image.source=https://github.com/mahi59185/url-shortener`. The workflow uses GitHub/Docker-owned actions: `actions/checkout@v4`, `actions/setup-python@v5`, `docker/setup-buildx-action@v3`, `docker/login-action@v3`, `docker/metadata-action@v5`, and `docker/build-push-action@v6`.
+
+The M9 dependency audit initially found 38 rows (25 distinct advisory IDs) in PyJWT, python-dotenv, and Starlette. By approval, `requirements.txt` was updated to PyJWT 2.15.1, python-dotenv 1.2.4, FastAPI 0.168.0, and Starlette 1.10.0. The final `pip-audit` run found no known vulnerabilities. `pip-audit==2.10.1` is installed as a CI tool, not added to the application or development requirements. The dependency upgrade changes no application code; all 103 tests pass. Coverage displays as 97% (96.63% exact). Test output includes warnings about Starlette's TestClient integration, the short test-only JWT key, and Alembic's `path_separator` setting.
+
+`README.md` contains a CI status badge and brief local-run instructions. GHCR packages are private by default; after the first publish, make the package public in the GitHub profile's **Packages → url-shortener → Package settings → Change visibility → Public**, then confirm the package name. This makes the image publicly accessible.
+
+Local M9 verification commands from PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\python.exe -m pip_audit -r requirements.txt
+docker build -t url-shortener:m9-ci .
+```
+
+Validate Compose without using local `.env` values by setting dummy values first:
+
+```powershell
+$env:DATABASE_URL = "postgresql+psycopg://ci:ci@db:5432/ci"
+$env:POSTGRES_DB = "ci"
+$env:POSTGRES_USER = "ci"
+$env:POSTGRES_PASSWORD = "ci-only-dummy-password"
+$env:JWT_SECRET = "ci-only-jwt-secret-not-for-production"
+$env:JWT_ALGORITHM = "HS256"
+$env:BASE_URL = "http://127.0.0.1:8000"
+$env:GRAFANA_ADMIN_USER = "ci"
+$env:GRAFANA_ADMIN_PASSWORD = "ci-only-dummy-password"
+docker compose config
+```
+
+Workflow syntax was validated with the checksum-verified official `actionlint` v1.7.12 release:
+
+```powershell
+actionlint .github\workflows\ci.yml
+```
+
+The local checks passed; no workflow run, push, or Git tag has been created. Suggested commit: `M9: Add CI/CD and GHCR publishing`. Create the `m9-complete` tag only after approval.
