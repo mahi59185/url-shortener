@@ -108,8 +108,6 @@ The two M8 runs used the same light profile: 10 requests/second through Nginx wi
 
 The error rate is the scenario's unexpected-response rate; the intentionally requested `404` responses for unknown codes were expected.
 
-![M8 load-test comparison chart](loadtest/results/comparison.png)
-
 ## Security and testing
 
 - Passwords use Argon2id hashing; JWT access tokens expire.
