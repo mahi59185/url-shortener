@@ -6,9 +6,26 @@ A Docker Compose URL shortener with authenticated link management, fast redirect
 
 ## What it does
 
-Users can sign up, create short links, and review click activity. Redirects go through Nginx to three FastAPI replicas; Redis caches redirect lookups, and PostgreSQL stores users, links, and click events. The analytics page includes a clicks-per-day chart, referrers, and a QR code.
+Users can sign up, create short links, and review click activity in the Shortify web UI. Redirects go through Nginx to three FastAPI replicas; Redis caches redirect lookups, and PostgreSQL stores users, links, and click events. Link details and statistics include clicks-per-day charts, referrers, and QR codes.
 
 The project also includes Prometheus/Grafana monitoring, k6 load-test results, and a GitHub Actions pipeline that tests and audits the project and builds its Docker image.
+
+## Shortify UI
+
+The FastAPI-served UI has separate pages for its main flows:
+
+| Route | Page |
+| --- | --- |
+| `/` | Public landing page with sign-in and registration links. |
+| `/login` | Sign in. |
+| `/signup` | Create an account. |
+| `/logout` | Clear the browser session and return to sign-in. |
+| `/dashboard` | Create links and view the newest links. |
+| `/dashboard/links` | Link history with click totals, status, QR codes, deletion, and client-side search. |
+| `/dashboard/links/{short_code}` | A link's daily clicks, referrers, QR code, copy action, and delete action. |
+| `/dashboard/analytics` | Aggregate clicks-per-day chart and referrers. |
+
+Unauthenticated visitors to dashboard pages are sent to sign-in and returned to their requested page after authentication. The legacy `/analytics` URL redirects to `/dashboard/analytics`.
 
 ## Architecture
 
@@ -43,7 +60,25 @@ Prometheus scrapes `/metrics` on the internal backend network. Nginx rejects pub
 
 ## Screenshots
 
-There are currently no screenshot files: `docs/screenshots/` does not exist. The missing screenshots are the analytics page and the Grafana dashboard. No screenshot links are included until those files are available.
+![Create-a-link screen](docs/screenshots/dashboard.png)
+
+*Create-a-link screen.*
+
+![Link history table](docs/screenshots/histroy.png)
+
+*Link history table.*
+
+![Analytics page](docs/screenshots/statatics.png)
+
+*Analytics page.*
+
+![Prometheus scrape targets](docs/screenshots/prometheus-targets.png)
+
+*Prometheus scrape targets.*
+
+![Observability dashboard](docs/screenshots/grafana.png)
+
+*Observability dashboard.*
 
 ## Key design decisions
 
@@ -67,6 +102,10 @@ The two M8 runs used the same light profile: 10 requests/second through Nginx wi
 | p99 latency | 15.06 ms | 19.35 ms |
 | Unexpected-response/error rate | 0.000% | 0.000% |
 
+![M8 comparison: latency by percentile, throughput, and error rate](docs/screenshots/k6-comparison.png)
+
+*With Redis vs without Redis.*
+
 The error rate is the scenario's unexpected-response rate; the intentionally requested `404` responses for unknown codes were expected.
 
 ![M8 load-test comparison chart](loadtest/results/comparison.png)
@@ -77,7 +116,7 @@ The error rate is the scenario's unexpected-response rate; the intentionally req
 - Link creation validates HTTP/HTTPS URLs, and link management and analytics require authentication and ownership.
 - Signup, login, and link creation use Redis-backed rate limits; these fail open if Redis is unavailable.
 - Forwarded client IPs are trusted only from the configured proxy. `/metrics` is internal to the Compose backend network.
-- The latest local test run passed **103 tests** with **97% coverage**.
+- The latest local test run passed **118 tests** with **97% coverage**.
 
 ## CI/CD
 
@@ -93,7 +132,7 @@ docker compose up --build --scale app=3 -d
 docker compose ps
 ```
 
-Use the placeholders in `.env.example` for a local demo only. Open [the API docs](http://127.0.0.1:8000/docs) to sign up, log in, and create a link. The returned short URL redirects through Nginx. The analytics page is at [http://127.0.0.1:8000/analytics](http://127.0.0.1:8000/analytics); Grafana is at [http://127.0.0.1:3000](http://127.0.0.1:3000).
+Use the placeholders in `.env.example` for a local demo only. Open [Shortify](http://127.0.0.1:8000/) to register or sign in, or use [the API docs](http://127.0.0.1:8000/docs). The analytics page is at [http://127.0.0.1:8000/dashboard/analytics](http://127.0.0.1:8000/dashboard/analytics); the legacy `/analytics` URL redirects there. Grafana is at [http://127.0.0.1:3000](http://127.0.0.1:3000).
 
 Stop the containers with `docker compose down`. This does not remove the named data volumes.
 
@@ -109,7 +148,7 @@ Stop the containers with `docker compose down`. This does not remove the named d
 | `GET` | `/{short_code}` | Public | Redirect (`302`) or return `404` for an unavailable code. |
 | `GET` | `/links/{short_code}/stats` | Link owner | Read click totals, daily counts, and referrers. |
 | `GET` | `/links/{short_code}/qr` | Link owner | Return an SVG QR code. |
-| `GET` | `/analytics` | Public page | Serve the analytics UI; its data requests require a bearer token. |
+| `GET` | `/analytics` | Public page | Redirect (`302`) to `/dashboard/analytics`. |
 | `GET` | `/health` | Public | Return application health. |
 | `GET` | `/metrics` | Internal only | Prometheus scrape endpoint; Nginx returns `404` for public requests. |
 

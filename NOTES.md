@@ -13,7 +13,7 @@
 - M8 — Load testing: complete.
 - M9 — CI/CD: complete, pushed to `origin/master`, CI green, and tagged `m9-complete`.
 - M10 — Kubernetes: skipped for now.
-- M11 — Polish: complete; tagged m11-complete after the screenshots were added.
+- M11 — Polish: documentation and screenshots complete.
 
 ## Decisions
 
@@ -534,11 +534,11 @@ Current project state: M9 is complete; the GitHub Actions run is green, the comm
 
 ## M11 — Polish
 
-Status: documentation complete; analytics and Grafana screenshots remain pending. No application code, tests, migrations, Compose files, monitoring files, workflows, or license were changed or added. M10 remains skipped.
+Status: documentation and screenshots complete. M10 remains skipped.
 
-`README.md` now documents the architecture, API, design and security decisions, local Compose run steps, limitations, CI/GHCR pipeline, and actual M8 results. It retains the existing CI badge. The comparison chart is linked from `loadtest/results/comparison.png`; the table records the measured values and notes the 10 requests/second load and single-laptop caveat.
+`README.md` documents the architecture, API, design and security decisions, local Compose run steps, limitations, CI/GHCR pipeline, actual M8 results, and Shortify's page routes and behaviors. It retains the existing CI badge. The comparison chart is linked from `loadtest/results/comparison.png`; the table records the measured values and notes the 10 requests/second load and single-laptop caveat. The README links the dashboard, History, Statistics, Prometheus targets, and Grafana screenshots with captions.
 
-`docs/screenshots/` does not exist, so the README does not invent screenshot links. The missing screenshots are the analytics page and Grafana dashboard. `DEMO_SCRIPT.md` provides a timed live walkthrough using the existing app and comparison chart.
+`docs/screenshots/` contains `dashboard.png`, `histroy.png`, `statatics.png`, `prometheus-targets.png`, and `grafana.png`; the README links each using its current filename. `DEMO_SCRIPT.md` provides a timed live walkthrough using the existing app and comparison chart.
 
 Validation:
 
@@ -546,7 +546,7 @@ Validation:
 - `docker compose config --no-interpolate`: passed.
 - Links, image paths, API routes, and documented Compose commands were checked against the repository.
 
-Suggested commit: `M11: Polish project documentation`. Create the `m11-complete` tag only after the missing screenshots are added and you confirm.
+Suggested commit: `M11: Polish project documentation`. Create the `m11-complete` tag only after you confirm.
 
 ## Shortify UI (branch `ui-pages`)
 
@@ -557,6 +557,8 @@ The UI reuses the authenticated `/links`, per-link `/links/{short_code}/stats`, 
 The bearer JWT stays in `sessionStorage`, survives same-tab navigation and refresh, and is never placed in a URL. Because JavaScript can read it, XSS remains a token-exposure risk; user values are inserted as text, destination links are limited to HTTP(S), and the UI pages use a restrictive CSP. Chart.js 4.4.9 is loaded with SRI. Theme preference is remembered in `localStorage`, with `prefers-color-scheme` used initially; clipboard reading is opt-in and off by default. Existing JWT expiry remains 30 minutes, and an API 401 clears the session and returns to login with a session-expired notice.
 
 UI metrics use fixed route templates rather than user-specific path labels. Static `/assets/` requests are excluded from HTTP request metrics. The UI remains stateless for three app replicas behind Nginx.
+
+The latest UI polish centers content in a max-width container and aligns it with the header. `/dashboard/links` reuses the dashboard's shortener flow and provides local filtering by short code or original URL; search does not issue network requests.
 
 Verification:
 
